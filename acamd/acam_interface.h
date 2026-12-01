@@ -488,9 +488,9 @@ namespace Acam {
       double dRA, dDEC;  /// offsets from put_on_slit will be applied to goal while guiding
 
       struct {
-        double ra;
-        double dec;
-        double angle;
+        double ra    = NAN;
+        double dec   = NAN;
+        double angle = NAN;
       } acam_goal;       ///< guarded by goal_mtx (snapshot_goal, set_goal, offset_goal)
 
       // Goal changes and the corrections that make them (PAL-171).
