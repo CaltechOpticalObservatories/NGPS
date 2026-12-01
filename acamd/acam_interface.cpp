@@ -1477,6 +1477,10 @@ namespace Acam {
     jmessage_out[Key::Acamd::FILTER]       = filter;
     jmessage_out[Key::Acamd::COVER]        = cover;
     jmessage_out[Key::Acamd::GOALSHIFT_PENDING] = goalshift_pending;
+    const auto goal = this->target.snapshot_goal();
+    jmessage_out[Key::Acamd::GOAL_RA]    = goal.ra;
+    jmessage_out[Key::Acamd::GOAL_DEC]   = goal.dec;
+    jmessage_out[Key::Acamd::GOAL_ANGLE] = goal.angle;
     jmessage_out[Key::PUBTIME] = get_time_us();
 
     try {
