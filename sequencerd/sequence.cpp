@@ -193,10 +193,11 @@ namespace Sequencer {
       this->is_acam_acquiring.store( acquiring );
     }
     // recorded per status, so a wait that starts after the change was already
-    // made still sees that it was raised and then cleared
+    // made still sees that it was raised and then cleared; a clear published
+    // while acamd is not guiding is a stop or a new goal, not a move made
     if ( has_goalshift ) {
-      if ( goalshift ) this->acam_goalshift_raised_us.store( pubtime );
-      else             this->acam_goalshift_cleared_us.store( pubtime );
+      if ( goalshift )     this->acam_goalshift_raised_us.store( pubtime );
+      else if ( acquired ) this->acam_goalshift_cleared_us.store( pubtime );
     }
     this->acam_pubtime.store( pubtime );
     this->acam_cv.notify_all();
@@ -868,9 +869,9 @@ namespace Sequencer {
       // A target offset sent while ACAM guides only changes acamd's goal. The
       // guide loop makes the move with its next correction, whose pt_offset
       // returns when the TCS answers the move. Expose once acamd reports that
-      // move made; the wait overlaps the slit move above and is bounded. If the
-      // move is not reported in time, expose anyway with a warning -- what the
-      // fixed settle always did -- so this can never hold the sequence.
+      // move made; the wait overlaps the slit move above and is bounded. A move
+      // not confirmed in time is treated like a failed target offset: wait for
+      // the user rather than expose where the target may not be.
       if ( offset_sent_us > 0 ) {
         const long offset_made = this->wait_for_target_offset( offset_sent_us );
         if ( offset_made == ABORT ) {
@@ -878,7 +879,11 @@ namespace Sequencer {
           return;
         }
         if ( offset_made != NO_ERROR ) {
-          this->broadcast.warning( function, "target offset not confirmed by acamd in time: exposing anyway" );
+          this->broadcast.warning( function, "target offset not made" );
+          if ( this->wait_for_user()==ABORT ) {
+            this->broadcast.notice( function, "cancelled" );
+            return;
+          }
         }
       }
 
@@ -3926,8 +3931,12 @@ namespace Sequencer {
    *             handletopic_acamd records both publish times as statuses
    *             arrive, so this holds even if the move was made before this
    *             wait began (the wait follows the slit move). Abort wakes acam_cv.
+   *             If acamd stops guiding before making the move, nothing will
+   *             make it, so the offset is sent to the TCS directly, as
+   *             target_offset does when ACAM is not guiding.
    * @param[in]  sent_us  get_time_us() taken just before the offset was sent
-   * @return     NO_ERROR | ERROR (not reported within TIMEOUT_SEC) | ABORT (cancelled)
+   * @return     NO_ERROR | ERROR (not reported within TIMEOUT_SEC, or the TCS
+   *             offset failed) | ABORT (cancelled)
    *
    */
   long Sequence::wait_for_target_offset( const int64_t sent_us ) {
@@ -3935,7 +3944,7 @@ namespace Sequencer {
 
     // The move is made at acamd's next ACAM frame and answered by the TCS
     // within seconds (measured: <= 4.3 s up to 147"); this covers a second
-    // frame and a 300" move. Bounded: the caller exposes either way.
+    // frame and a 300" move.
     //
     constexpr double TIMEOUT_SEC = 30.0;
 
@@ -3945,16 +3954,26 @@ namespace Sequencer {
     bool made = false;
     {
       std::unique_lock<std::mutex> lock( this->acam_mtx );
-      made = this->acam_cv.wait_until( lock, deadline, [&]() {
+      this->acam_cv.wait_until( lock, deadline, [&]() {
           if ( this->cancel_flag.load() ) return true;
           const int64_t raised = this->acam_goalshift_raised_us.load();
-          return ( raised > sent_us && this->acam_goalshift_cleared_us.load() > raised );
+          made = ( raised > sent_us && this->acam_goalshift_cleared_us.load() > raised );
+          return made || !this->is_acam_guiding.load();
         } );
     }
 
     if ( this->cancel_flag.load() ) return ABORT;
 
     std::ostringstream oss;
+    if ( !made && !this->is_acam_guiding.load() ) {
+      logwrite( function, "NOTICE: acamd stopped guiding before making the target offset: sending it to the TCS" );
+      std::ostringstream cmd;
+      cmd << TCSD_PTOFFSET << " " << this->target.offset_ra << " " << this->target.offset_dec;
+      const long error = this->tcsd.command( cmd.str() );
+      logwrite( function, std::string(error==NO_ERROR?"":"ERROR ") + "target offsets"
+                          + (error==NO_ERROR ? " " : " not ") + "applied by the TCS" );
+      return error;
+    }
     if ( !made ) {
       oss << "ERROR acamd did not make the target offset within " << TIMEOUT_SEC << " s";
       logwrite( function, oss.str() );
