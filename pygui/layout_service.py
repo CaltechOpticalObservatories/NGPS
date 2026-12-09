@@ -411,6 +411,9 @@ class LayoutService:
             "Runs all remaining PENDING targets in database sequence order."
         )
 
+        # Go sends "do one" unless All is selected, so show Single as the default.
+        self.parent.sequencer_mode_single.setChecked(True)
+
         sequencer_mode_layout.addWidget(self.parent.sequencer_mode_single)
         sequencer_mode_layout.addWidget(self.parent.sequencer_mode_all)
 

@@ -387,8 +387,9 @@ class ControlTab(QDialog):
             print(f"Sending command: seq do all {set_id}")
             self.send_target_command(calibration_mode=True, set_id=set_id)
         else:
-            print(f"Sending command: seq startone {observation_id}")
-            self.send_target_command(observation_id)
+            do_type = "all" if self._is_sequencer_mode_all() else "one"
+            print(f"Sending command: seq do {do_type}; seq startone {observation_id}")
+            self.send_target_command(observation_id, do_type=do_type)
             self.logic_service.set_active_target(observation_id)
 
         QSound.play("sound/go_button_clicked.wav")
@@ -402,8 +403,13 @@ class ControlTab(QDialog):
         mode_toggle = getattr(layout_service, "target_list_mode_toggle", None)
         return bool(mode_toggle and mode_toggle.isChecked())
 
+    def _is_sequencer_mode_all(self):
+        """Return True when the Sequencer Mode radio button is set to All."""
+        all_button = getattr(self.parent, "sequencer_mode_all", None)
+        return bool(all_button and all_button.isChecked())
 
-    def send_target_command(self, observation_id=None, calibration_mode=False, set_id=None):
+
+    def send_target_command(self, observation_id=None, calibration_mode=False, set_id=None, do_type="one"):
         if calibration_mode:
             if set_id is None:
                 set_id = self.logic_service.fetch_set_id()
@@ -415,7 +421,10 @@ class ControlTab(QDialog):
             command = f"targetset {set_id}\nstart\n"
 
         elif observation_id:
-            command = f"startone {observation_id}\n"
+            # Send the do-type with startone so the sequencer always uses the
+            # mode shown in the GUI. startone runs the selected target first;
+            # with "do all" the sequencer then continues through the target list.
+            command = f"do {do_type}\nstartone {observation_id}\n"
 
         else:
             print("No OBSERVATION_ID to send the command.")
