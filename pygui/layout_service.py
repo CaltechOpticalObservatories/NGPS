@@ -1,6 +1,6 @@
 from PyQt5.QtWidgets import QVBoxLayout, QAbstractItemView, QStyle, QFrame, QDialog, QListView, QFileDialog, QDialogButtonBox, QMessageBox,  QInputDialog, QHBoxLayout, QGridLayout, QTableWidget, QHeaderView, QFormLayout, QListWidget, QListWidgetItem, QScrollArea, QVBoxLayout, QGroupBox, QGroupBox, QHeaderView, QLabel, QRadioButton, QProgressBar, QLineEdit, QTextEdit, QTableWidget, QComboBox, QDateTimeEdit, QTabWidget, QWidget, QPushButton, QCheckBox,QSpacerItem, QSizePolicy
 from PyQt5.QtCore import QDateTime, QTimer
-from PyQt5.QtGui import QColor, QFont, QDoubleValidator, QTextCursor
+from PyQt5.QtGui import QColor, QFont, QDoubleValidator, QIntValidator, QTextCursor
 from logic_service import LogicService, busy_cursor
 from PyQt5.QtCore import Qt, QSignalBlocker
 from control_tab import ControlTab
@@ -1205,6 +1205,8 @@ class LayoutService:
         off_dec_le   = QLineEdit()
         exptime_le   = QLineEdit()
         slitwidth_le = QLineEdit()
+        binspat_le   = QLineEdit()
+        binspect_le  = QLineEdit()
         mag_le       = QLineEdit()
 
         # Placeholders
@@ -1215,6 +1217,8 @@ class LayoutService:
         off_dec_le.setPlaceholderText("arcsec (optional)")
         exptime_le.setPlaceholderText("seconds")
         slitwidth_le.setPlaceholderText("arcsec")
+        binspat_le.setPlaceholderText("integer >= 1")
+        binspect_le.setPlaceholderText("integer >= 1")
         mag_le.setPlaceholderText("e.g. 17.2 (optional)")
 
         # Numeric validators (optional, allow blanks)
@@ -1222,12 +1226,19 @@ class LayoutService:
         for w in (off_ra_le, off_dec_le, exptime_le, slitwidth_le, mag_le):
             w.setValidator(dv)
 
+        # Binning must be a positive integer
+        iv = QIntValidator(1, 99)
+        for w in (binspat_le, binspect_le):
+            w.setValidator(iv)
+
         # Required labels
         form.addRow(QLabel("<b>Name*</b>"), name_le)
         form.addRow(QLabel("<b>RA*</b>"), ra_le)
         form.addRow(QLabel("<b>Decl*</b>"), decl_le)
         form.addRow(QLabel("<b>EXPTime*</b>"), exptime_le)
         form.addRow(QLabel("<b>Slitwidth*</b>"), slitwidth_le)
+        form.addRow(QLabel("<b>Bin Spatial*</b>"), binspat_le)
+        form.addRow(QLabel("<b>Bin Spectral*</b>"), binspect_le)
         form.addRow("Offset RA", off_ra_le)
         form.addRow("Offset Dec", off_dec_le)
         form.addRow("Magnitude", mag_le)
@@ -1235,22 +1246,42 @@ class LayoutService:
         # Buttons
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         layout.addWidget(buttons)
-        buttons.accepted.connect(dialog.accept)
+        required = [
+            ("Name", name_le),
+            ("RA", ra_le),
+            ("Decl", decl_le),
+            ("EXPTime", exptime_le),
+            ("Slitwidth", slitwidth_le),
+            ("Bin Spatial", binspat_le),
+            ("Bin Spectral", binspect_le),
+        ]
+
+        def _validate_and_accept():
+            # Keep the dialog open (and the user's input intact) until all required fields are valid
+            missing = [label for label, w in required if not w.text().strip()]
+            if missing:
+                QMessageBox.warning(dialog, "Missing fields",
+                                    "The following fields are required:\n  " + "\n  ".join(missing))
+                dict(required)[missing[0]].setFocus()
+                return
+            for label, w in (("Bin Spatial", binspat_le), ("Bin Spectral", binspect_le)):
+                if not w.hasAcceptableInput():
+                    QMessageBox.warning(dialog, "Invalid binning", f"{label} must be a positive integer.")
+                    w.setFocus()
+                    return
+            dialog.accept()
+
+        buttons.accepted.connect(_validate_and_accept)
         buttons.rejected.connect(dialog.reject)
 
         if dialog.exec_() != QDialog.Accepted:
             return
 
-        # Read & basic validate
         target_name = name_le.text().strip()
         ra          = ra_le.text().strip()
         decl        = decl_le.text().strip()
-        exp        = exptime_le.text().strip()
-        slitwidth        = slitwidth_le.text().strip()
-
-        if not target_name or not ra or not decl or not exp or not slitwidth:
-            QMessageBox.warning(self.parent, "Missing fields", "Name, RA, Decl, Exptime, Slitwidth are required.")
-            return
+        binspat     = int(binspat_le.text().strip())
+        binspect    = int(binspect_le.text().strip())
 
         # Convert numeric optionals (blank -> None)
         def _num(txt):
@@ -1275,7 +1306,8 @@ class LayoutService:
 
         # Insert into DB
         self.logic_service.insert_target_to_db(
-            target_name, ra, decl, offset_ra, offset_dec, exptime, slitwidth, magnitude
+            target_name, ra, decl, offset_ra, offset_dec, exptime, slitwidth, magnitude,
+            binspect=binspect, binspat=binspat
         )
 
         # Refresh the table for the currently selected set (DB-backed fetch)

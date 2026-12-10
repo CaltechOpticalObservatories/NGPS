@@ -794,7 +794,8 @@ class LogicService:
 
     def insert_target_to_db(self, target_name, ra, decl,
                             offset_ra=None, offset_dec=None,
-                            exptime=None, slitwidth=None, magnitude=None):
+                            exptime=None, slitwidth=None, magnitude=None,
+                            binspect=None, binspat=None):
         """
         Insert or update a target in ngps.targets for the current SET_ID.
         Uses an UPSERT to avoid duplicates if called multiple times.
@@ -824,15 +825,17 @@ class LogicService:
             cursor = conn.cursor()
             query = """
             INSERT INTO ngps.targets
-                (SET_ID, Name, RA, Decl, Offset_RA, Offset_Dec, EXPTime, Slitwidth, Magnitude)
+                (SET_ID, Name, RA, Decl, Offset_RA, Offset_Dec, EXPTime, Slitwidth, Magnitude, BINSPECT, BINSPAT)
             VALUES
-                (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON DUPLICATE KEY UPDATE
                 Offset_RA = VALUES(Offset_RA),
                 Offset_Dec = VALUES(Offset_Dec),
                 EXPTime    = VALUES(EXPTime),
                 Slitwidth  = VALUES(Slitwidth),
-                Magnitude  = VALUES(Magnitude)
+                Magnitude  = VALUES(Magnitude),
+                BINSPECT   = VALUES(BINSPECT),
+                BINSPAT    = VALUES(BINSPAT)
             """
             data = (
                 set_id, target_name, ra, decl,
@@ -840,7 +843,9 @@ class LogicService:
                 offset_dec if offset_dec is not None else None,
                 exptime if exptime is not None else None,
                 slitwidth if slitwidth is not None else None,
-                magnitude if magnitude is not None else None
+                magnitude if magnitude is not None else None,
+                binspect,
+                binspat
             )
             cursor.execute(query, data)
             conn.commit()
