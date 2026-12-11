@@ -1077,6 +1077,64 @@ class LogicService:
         self.refresh_visible_target_states()
         return True
 
+    def update_target_states(self, observation_ids, state):
+        """
+        Set STATE for many targets in a single UPDATE/transaction.
+
+        Returns the DB-reported affected row count (rows already in that STATE are
+        not counted by MySQL), or None on error.
+        """
+        state = self.normalize_target_state(state)
+        if state not in ("PENDING", "COMPLETED", "EXPOSING"):
+            raise ValueError(f"Invalid target STATE: {state}")
+
+        obs_ids = []
+        for obs_id in observation_ids or []:
+            text = str(obs_id).strip()
+            if text and text not in obs_ids:
+                obs_ids.append(text)
+        if not obs_ids:
+            return 0
+
+        connection = None
+        cursor = None
+        try:
+            connection = self.connect_to_mysql("config/db_config.ini")
+            if connection is None:
+                print("Failed to connect to MySQL. Cannot update target states.")
+                return None
+
+            cursor = connection.cursor()
+            placeholders = ", ".join(["%s"] * len(obs_ids))
+            query = f"UPDATE targets SET STATE = %s WHERE OBSERVATION_ID IN ({placeholders})"
+            cursor.execute(query, (state, *obs_ids))
+            connection.commit()
+            count = cursor.rowcount
+            print(f"Set STATE to {state} for {len(obs_ids)} target(s) ({count} row(s) changed).")
+
+        except mysql.connector.Error as err:
+            print(f"Error executing bulk state update: {err}")
+            if connection is not None:
+                try:
+                    connection.rollback()
+                except mysql.connector.Error:
+                    pass
+            return None
+
+        finally:
+            if cursor is not None:
+                cursor.close()
+            if connection is not None:
+                connection.close()
+
+        wanted = set(obs_ids)
+        for row in getattr(self.parent, "all_targets", []) or []:
+            if isinstance(row, dict) and str(row.get("OBSERVATION_ID")) in wanted:
+                row["STATE"] = state
+
+        self.refresh_visible_target_states()
+        return count
+
     def refresh_visible_target_states(self):
         """
         Refresh only OBSERVATION_ID/STATE for rows currently visible in the table.
@@ -1497,6 +1555,32 @@ class LogicService:
 
         row = selected_rows[0].row()
         return self._table_value(table, row, "OBSERVATION_ID", "OBS_ID", "OBSERVATIONID") or None
+
+    def selected_observation_ids(self):
+        """Return OBSERVATION_IDs for every selected table row, in table order."""
+        ls = getattr(self.parent, "layout_service", None)
+        table = getattr(ls, "target_list_display", None)
+        if table is None:
+            return []
+
+        rows = sorted(index.row() for index in table.selectionModel().selectedRows())
+        return self._observation_ids_for_rows(table, rows)
+
+    def table_observation_ids(self):
+        """Return OBSERVATION_IDs for every row in the loaded target table."""
+        ls = getattr(self.parent, "layout_service", None)
+        table = getattr(ls, "target_list_display", None)
+        if table is None:
+            return []
+        return self._observation_ids_for_rows(table, range(table.rowCount()))
+
+    def _observation_ids_for_rows(self, table, rows):
+        ids = []
+        for row in rows:
+            obs_id = self._table_value(table, row, "OBSERVATION_ID", "OBS_ID", "OBSERVATIONID")
+            if obs_id and obs_id not in ids:
+                ids.append(obs_id)
+        return ids
 
     def set_active_target(self, observation_id):
         """Remember an active obs_id and refresh row styling."""

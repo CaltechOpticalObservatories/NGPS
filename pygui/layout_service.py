@@ -938,14 +938,25 @@ class LayoutService:
 
         self.target_state_combo = QComboBox()
         self.target_state_combo.addItems(["PENDING", "COMPLETED", "EXPOSING"])
-        self.target_state_combo.setToolTip("Set STATE for the selected target row.")
+        self.target_state_combo.setToolTip("STATE to write for the selected target row(s), or for all targets.")
         self.target_state_combo.setMaximumWidth(130)
         state_layout.addWidget(self.target_state_combo)
 
-        self.apply_target_state_button = QPushButton("Apply")
-        self.apply_target_state_button.setToolTip("Write the selected STATE to the database for the selected row.")
+        self.apply_target_state_button = QPushButton("Apply to Selected")
+        self.apply_target_state_button.setToolTip(
+            "Write the chosen STATE to the database for every selected row.\n"
+            "Use Shift/Ctrl(Cmd)-click to select multiple rows."
+        )
         self.apply_target_state_button.clicked.connect(self.on_apply_target_state_clicked)
         state_layout.addWidget(self.apply_target_state_button)
+
+        self.apply_all_target_state_button = QPushButton("Apply to All…")
+        self.apply_all_target_state_button.setToolTip(
+            "Write the chosen STATE to the database for every target in the loaded list\n"
+            "(e.g. reset an already-executed calibration list to PENDING)."
+        )
+        self.apply_all_target_state_button.clicked.connect(self.on_apply_all_target_state_clicked)
+        state_layout.addWidget(self.apply_all_target_state_button)
 
         bottom_section_layout.addLayout(state_layout)
 
@@ -1050,6 +1061,8 @@ class LayoutService:
 
         # Set selection mode to select entire rows when a cell is clicked
         self.target_list_display.setSelectionBehavior(QAbstractItemView.SelectRows)
+        # Allow Shift/Ctrl(Cmd)-click multi-row selection for bulk STATE changes.
+        self.target_list_display.setSelectionMode(QAbstractItemView.ExtendedSelection)
 
         # Enable horizontal scrolling by adding the table to a scroll area
         scroll_area = QScrollArea()
@@ -1080,40 +1093,79 @@ class LayoutService:
         return target_list_group
 
     def on_apply_target_state_clicked(self):
-        """Write STATE for the currently selected target row."""
+        """Write STATE for every currently selected target row."""
         table = self.target_list_display
         selected_rows = table.selectionModel().selectedRows() if table is not None else []
         if not selected_rows:
             QMessageBox.information(
                 self.parent,
                 "No target selected",
-                "Select a target row before changing its STATE.",
+                "Select one or more target rows before changing STATE.\n"
+                "Use Shift/Ctrl(Cmd)-click to select multiple rows, or 'Apply to All…'.",
             )
             return
 
-        observation_id = self.logic_service.selected_observation_id()
-        if not observation_id:
+        observation_ids = self.logic_service.selected_observation_ids()
+        if not observation_ids:
             QMessageBox.warning(
                 self.parent,
                 "Missing OBSERVATION_ID",
-                "Could not find OBSERVATION_ID for the selected row.",
+                "Could not find OBSERVATION_ID for the selected row(s).",
             )
             return
 
         state = self.target_state_combo.currentText().strip().upper()
+        if len(observation_ids) > 1:
+            reply = QMessageBox.question(
+                self.parent,
+                "Change target states",
+                f"Set STATE to {state} for {len(observation_ids)} selected targets?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if reply != QMessageBox.Yes:
+                return
+
+        self._apply_target_state(observation_ids, state)
+
+    def on_apply_all_target_state_clicked(self):
+        """Write STATE for every target in the loaded target list, after confirmation."""
+        observation_ids = self.logic_service.table_observation_ids()
+        if not observation_ids:
+            QMessageBox.information(
+                self.parent,
+                "No targets",
+                "Load a target list before changing STATE.",
+            )
+            return
+
+        state = self.target_state_combo.currentText().strip().upper()
+        reply = QMessageBox.question(
+            self.parent,
+            "Change ALL target states",
+            f"Are you sure you want to set STATE to {state} for ALL "
+            f"{len(observation_ids)} targets in this list?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if reply != QMessageBox.Yes:
+            return
+
+        self._apply_target_state(observation_ids, state)
+
+    def _apply_target_state(self, observation_ids, state):
         try:
-            ok = self.logic_service.update_target_state(observation_id, state)
+            count = self.logic_service.update_target_states(observation_ids, state)
         except ValueError as exc:
             QMessageBox.warning(self.parent, "Invalid target state", str(exc))
             return
 
-        if ok:
-            print(f"Set OBSERVATION_ID {observation_id} STATE to {state}.")
-        else:
+        if count is None:
             QMessageBox.warning(
                 self.parent,
                 "State update failed",
-                f"Could not set OBSERVATION_ID {observation_id} to {state}.",
+                f"Could not set {len(observation_ids)} target(s) to {state}. "
+                "No changes were written.",
             )
 
     def show_column_toggle_dialog(self):
