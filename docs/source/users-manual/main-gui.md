@@ -93,7 +93,7 @@ After one or more fields are edited, Confirm Changes becomes enabled. Confirming
 
 ## Primary Observing Buttons
 
-- Go starts observing the selected target. The GUI sends a `startone <observation_id>` command to the sequencer, marks the selected target as active, disables the Go button, and displays a popup indicating that the system is waiting for the TCS operator.
+- Go starts observing the selected target. The GUI sends `do one` or `do all` (matching the Sequencer Mode selection) followed by `startone <observation_id>` to the sequencer. In Single mode the sequencer stops after the selected target; in All mode it then continues with the remaining PENDING targets in database sequence order. The GUI then marks the selected target as active, disables the Go button, and displays a popup indicating that the system is waiting for the TCS operator.
 - Offset sends a target offset command. This is used when the observer needs to apply an offset before continuing to the exposure.
 - Expose sends the user continue command. This is used when the sequencer is waiting for user permission to continue, such as after acquisition or manual offset steps.
 

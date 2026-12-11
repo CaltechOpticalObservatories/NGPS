@@ -663,7 +663,10 @@ namespace Sequencer {
         targetstate = this->target.get_specified_target( this->single_obsid, targetstatus );
         this->prev_single_obsid = this->single_obsid;  // remember it, in case REPEAT is requested
         this->single_obsid.clear();                    // but clear this so that single-target is a one-off
-        this->dotype( "ONE" );                         // single-target mode must set dotype=ONE
+        // Do not force dotype here. "startone <obsid>" runs the specified target
+        // first and then honors the current dotype: ONE stops after it, ALL
+        // continues with the next targets from the database. Clients that need a
+        // particular behavior should send "do one" or "do all" before "startone".
       }
 
       logwrite(function, "targetstatus: "+targetstatus);
