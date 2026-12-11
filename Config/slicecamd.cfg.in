@@ -164,7 +164,7 @@ FINE_ACQUIRE_COUNTS_BRIGHT_GOAL=2500
 # below FINE_ACQUIRE_COUNTS_FAINT.
 # Must be >=2 if set, or leave unset to disable SNR requirement and use only count band.
 #
-FINE_ACQUIRE_MIN_SNR=3
+FINE_ACQUIRE_MIN_SNR=10
 
 # FINE_ACQUIRE_AUTOEXPOSE_WINDOW=<n>
 # Number of frames the pre-acquisition auto-exposure averages before each
