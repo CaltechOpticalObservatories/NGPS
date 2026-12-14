@@ -106,6 +106,10 @@ namespace Key {
     inline const std::string ATTEMPTS     = "attempts";
     inline const std::string SEEING       = "seeing";
     inline const std::string BACKGROUND   = "background";
+    inline const std::string GOALSHIFT_PENDING = "goalshift_pending";  ///< a requested goal change awaits execution by the guide loop
+    inline const std::string GOAL_RA      = "goal_ra";     ///< guide goal RA, ACAM frame (deg)
+    inline const std::string GOAL_DEC     = "goal_dec";    ///< guide goal DEC, ACAM frame (deg)
+    inline const std::string GOAL_ANGLE   = "goal_angle";  ///< guide goal position angle, ACAM frame (deg)
   }
 
   namespace Slicecamd {
