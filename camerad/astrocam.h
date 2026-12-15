@@ -693,6 +693,7 @@ namespace AstroCam {
 
       std::map<std::string, nlohmann::json> live_telemetry;  ///< latest JSON snapshot per provider, keyed by Topic
       std::mutex live_telemetry_mtx;
+      std::condition_variable slit_cv;                       ///< notified when slitd telemetry arrives
 
       std::unique_ptr<Common::PubSub> publisher;       ///< publisher object
       std::string publisher_address;                   ///< publish socket endpoint

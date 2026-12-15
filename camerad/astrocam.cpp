@@ -98,6 +98,7 @@ namespace AstroCam {
   void Interface::handletopic_slit( const nlohmann::json &jmessage ) {
     std::unique_lock<std::mutex> lock(live_telemetry_mtx);
     this->live_telemetry[Topic::SLITD] = jmessage;
+    this->slit_cv.notify_all();
   }
   void Interface::handletopic_targetinfo( const nlohmann::json &jmessage ) {
     std::unique_lock<std::mutex> lock(live_telemetry_mtx);
@@ -2855,6 +2856,19 @@ namespace AstroCam {
     //
     {
     std::unique_lock<std::mutex> lock(live_telemetry_mtx);
+
+    // slitd publishes its actuator positions as unknown (null) while the slit
+    // is moving. If that is the latest received then wait here for the status
+    // it publishes when the move is complete, so that the header gets where the
+    // slit ended up. If that doesn't arrive then the header gets what there is.
+    //
+    bool slit_ok = this->slit_cv.wait_for( lock, std::chrono::seconds(1), [this]() {
+      auto it = this->live_telemetry.find( Topic::SLITD );
+      return ( it == this->live_telemetry.end() ||
+               std::none_of( it->second.begin(), it->second.end(),
+                             []( const auto &value ) { return value.is_null(); } ) );
+    } );
+    if ( !slit_ok ) logwrite( function, "ERROR slit status still incomplete after 1 s: slit keywords may be wrong or missing" );
 
     Common::Header telem;
 
