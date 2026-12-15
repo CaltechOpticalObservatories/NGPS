@@ -479,6 +479,15 @@ namespace Slit {
     std::vector<int> axisnums = { 1, 1 };
     std::vector<std::string> positions = { posAstring.str(), posBstring.str() };
 
+    // the actuator positions are unknown while the slit is moving. Publish
+    // that now; get() publishes them again after the move.
+    //
+    {
+    std::lock_guard<std::mutex> lock( this->publish_mutex );
+    status.posA = status.posB = NAN;
+    }
+    this->publish_status(true);
+
     error = this->motorinterface.moveto( motornames, axisnums, positions, retstring );
 
     // after all the moves, read and return the position
@@ -516,12 +525,19 @@ namespace Slit {
 
     // this call reads the controller and returns the numeric values
     //
-    error = this->read_positions( poswidth, posoffset, status.posA, status.posB );
+    float posA=NAN, posB=NAN;
+    error = this->read_positions( poswidth, posoffset, posA, posB );
 
-    // store the current readings in the class
+    // store the current readings in the class, all at once so that
+    // publish_status() never sees a partly updated status
     //
+    {
+    std::lock_guard<std::mutex> lock( this->publish_mutex );
+    status.posA   = posA;
+    status.posB   = posB;
     status.width  = SlitDimension( poswidth, Unit::MM );
     status.offset = SlitDimension( posoffset, Unit::MM );
+    }
 
     // form the return value
     //
